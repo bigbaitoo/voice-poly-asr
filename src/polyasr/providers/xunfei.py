@@ -28,9 +28,9 @@ logger = logging.getLogger(__name__)
 _API_UPLOAD = "/upload"
 _API_RESULT = "/getResult"
 
-# 任务状态码
-_STATUS_WAITING = 3
+# 任务状态码（0-3 = 处理中，4 = 完成，5 = 失败）
 _STATUS_DONE = 4
+_STATUS_IN_PROGRESS = frozenset({0, 1, 2, 3})
 
 
 class XunfeiProvider:
@@ -45,11 +45,11 @@ class XunfeiProvider:
     # 公共接口
     # ------------------------------------------------------------------
 
-    def submit(self, audio_url: str, **kwargs: Any) -> str:
-        """上传音频 URL，返回 orderId。"""
+    def submit(self, audio_url: str, role_separation: bool = False, **kwargs: Any) -> str:
+        """上传音频 URL，返回 orderId。role_separation=True 启用角色分离（需付费套餐）。"""
         ts = str(int(time.time()))
         signa = self._generate_signa(ts)
-        params = {
+        params: dict[str, Any] = {
             "appId": self._s.app_id,
             "signa": signa,
             "ts": ts,
@@ -59,12 +59,11 @@ class XunfeiProvider:
             "language": "cn",
             "audioMode": "urlLink",
             "languageType": 2,
-            "roleType": 1,
-            "roleNum": 2,
-            "trackMode": 2,
             "audioUrl": urllib.parse.quote(audio_url, safe=""),
             "eng_vad_mdn": 2,
         }
+        if role_separation:
+            params.update({"roleType": 1, "roleNum": 2, "trackMode": 2})
         url = self._s.host + _API_UPLOAD + "?" + urllib.parse.urlencode(params)
         r = requests.post(
             url,
@@ -86,21 +85,22 @@ class XunfeiProvider:
         **_: Any,
     ) -> ASRResult:
         limit = max_seconds or get_settings().max_poll_seconds
-        ts = str(int(time.time()))
-        signa = self._generate_signa(ts)
-        params = {
-            "appId": self._s.app_id,
-            "signa": signa,
-            "ts": ts,
-            "orderId": task_id,
-            "resultType": "transfer",
-        }
-        url = self._s.host + _API_RESULT + "?" + urllib.parse.urlencode(params)
         start = time.monotonic()
         interval = get_settings().poll_interval_seconds
 
         while True:
             time.sleep(interval)
+            # 每次轮询重新生成签名，避免 ts 过期导致静默失败
+            ts = str(int(time.time()))
+            signa = self._generate_signa(ts)
+            params = {
+                "appId": self._s.app_id,
+                "signa": signa,
+                "ts": ts,
+                "orderId": task_id,
+                "resultType": "transfer",
+            }
+            url = self._s.host + _API_RESULT + "?" + urllib.parse.urlencode(params)
             r = requests.post(
                 url,
                 headers={"Content-Type": "application/json; charset=UTF-8"},
@@ -122,7 +122,7 @@ class XunfeiProvider:
                     conversation_text=build_conversation_text(utterances),
                     task_id=task_id,
                 )
-            if status != _STATUS_WAITING:
+            if status not in _STATUS_IN_PROGRESS and status != _STATUS_DONE:
                 raise ProviderError(f"讯飞识别失败 status={status}")
             if time.monotonic() - start > limit:
                 raise ProviderTimeoutError(f"讯飞超时 {limit}s orderId={task_id}")

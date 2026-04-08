@@ -1,7 +1,8 @@
 """
-role_id/classifier.py — 基于 DeepSeek 的说话人角色识别
+role_id/classifier.py — 说话人角色识别
 
-将 ASRResult 的 conversation_text 发给 DeepSeek，返回每个说话人是销售还是客户。
+将 ASRResult 的 conversation_text 发给 LLM，返回每个说话人是销售还是客户。
+支持任意 LLMAdapter（DeepSeek / Qwen / Gemini / ppinfra 等）。
 """
 from __future__ import annotations
 
@@ -10,9 +11,9 @@ import logging
 import re
 from dataclasses import dataclass
 
-from polyasr.config.settings import DeepSeekSettings, get_settings
 from polyasr.config.prompts import ROLE_CONFIRM
 from polyasr.providers.base import ASRResult
+from polyasr.role_id.llm_adapters.base import LLMAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -32,15 +33,14 @@ class RoleClassificationResult:
     error: str | None = None
 
 
-class DeepSeekClassifier:
-    """使用 DeepSeek 大模型识别通话中的销售/客户角色。"""
+class RoleClassifier:
+    """使用 LLM 识别通话中的销售/客户角色（适配器无关）。"""
 
-    def __init__(self, settings: DeepSeekSettings | None = None) -> None:
-        self._s = settings or get_settings().deepseek
-
-    def _make_client(self):
-        from openai import OpenAI
-        return OpenAI(api_key=self._s.api_key, base_url=self._s.base_url)
+    def __init__(self, adapter: LLMAdapter | None = None) -> None:
+        if adapter is None:
+            from polyasr.role_id.llm_adapters.openai_compat import OpenAICompatAdapter
+            adapter = OpenAICompatAdapter.from_settings()
+        self._adapter = adapter
 
     def classify(self, asr_result: ASRResult, prompt: str = ROLE_CONFIRM) -> RoleClassificationResult:
         """对单条 ASRResult 进行角色识别。"""
@@ -54,17 +54,7 @@ class DeepSeekClassifier:
                 error="对话文本为空",
             )
         try:
-            client = self._make_client()
-            completion = client.chat.completions.create(
-                model=self._s.model,
-                messages=[
-                    {"role": "system", "content": prompt},
-                    {"role": "user", "content": text},
-                ],
-                temperature=self._s.temperature,
-                response_format={"type": "json_object"},
-            )
-            raw = completion.choices[0].message.content or ""
+            raw = self._adapter.chat(system=prompt, user=text)
             roles = self._parse_roles(raw)
             labeled = self._apply_labels(text, roles)
             return RoleClassificationResult(
@@ -74,7 +64,7 @@ class DeepSeekClassifier:
                 raw_output=raw,
             )
         except Exception as exc:
-            logger.exception("DeepSeek 角色识别失败: %s", exc)
+            logger.exception("角色识别失败 adapter=%s: %s", self._adapter.adapter_name, exc)
             return RoleClassificationResult(
                 audio_url=asr_result.audio_url,
                 roles=[],
@@ -96,7 +86,6 @@ class DeepSeekClassifier:
         """从 JSON 输出中提取角色映射。"""
         roles: list[SpeakerRole] = []
         try:
-            # 尝试提取 JSON（有时 LLM 会在 JSON 外加文字）
             match = re.search(r"\{.*\}", raw, re.DOTALL)
             if not match:
                 return roles
@@ -122,3 +111,7 @@ class DeepSeekClassifier:
                 replaced = replaced.replace(spk, role)
             lines.append(replaced)
         return "\n".join(lines)
+
+
+# 向后兼容别名
+DeepSeekClassifier = RoleClassifier

@@ -185,21 +185,48 @@ class AliyunProvider:
     # ------------------------------------------------------------------
 
     def _detect_channels(self, audio_url: str) -> int:
-        """尝试通过 ffprobe 检测声道数，失败则返回 1。"""
-        try:
-            import subprocess, json as _json
-            result = subprocess.run(
-                [
-                    "ffprobe", "-v", "quiet", "-print_format", "json",
-                    "-show_streams", audio_url,
+        from polyasr.executor.audio_probe import detect_channels
+        return detect_channels(audio_url)
+
+
+# ====================================================================
+# 阿里云多模态音频理解（Qwen2-Audio）
+# ====================================================================
+
+class AliyunAudioAnalyzer:
+    """阿里云 Qwen2-Audio 多模态音频理解。
+
+    与 AliyunProvider 不同：不做语音转文本，而是对音频做开放式理解（转录、情绪分析、对话评估等）。
+    输入：音频 URL + 自然语言问题；输出：模型文本回复。
+
+    所需环境变量：ALIYUN_API_KEY（与 ASR 共用）
+    """
+
+    def __init__(self, model: str = "qwen2-audio-instruct") -> None:
+        s = get_settings().aliyun
+        import dashscope
+        dashscope.api_key = s.api_key
+        self._model = model
+
+    def analyze(self, audio_url: str, question: str) -> str:
+        """对音频 URL 提问，返回模型回答。
+
+        Args:
+            audio_url: 音频文件公开 URL
+            question:  自然语言问题，如"这段音频在说什么？"
+
+        Returns:
+            模型回复文本
+        """
+        from dashscope import MultiModalConversation
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"audio": audio_url},
+                    {"text": question},
                 ],
-                capture_output=True, text=True, timeout=20,
-            )
-            if result.returncode == 0:
-                data = _json.loads(result.stdout)
-                for stream in data.get("streams", []):
-                    if stream.get("codec_type") == "audio":
-                        return int(stream.get("channels", 1))
-        except Exception:
-            pass
-        return 1
+            }
+        ]
+        response = MultiModalConversation.call(model=self._model, messages=messages)
+        return response.output.choices[0].message.content[0].get("text", "")

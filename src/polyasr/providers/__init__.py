@@ -9,7 +9,10 @@ from polyasr.providers.base import ASRProvider, ASRResult, Utterance, ProviderEr
 from polyasr.providers.volcano import VolcanoProvider
 from polyasr.providers.xunfei import XunfeiProvider
 from polyasr.providers.tencent import TencentProvider
-from polyasr.providers.aliyun import AliyunProvider
+from polyasr.providers.aliyun import AliyunProvider, AliyunAudioAnalyzer
+from polyasr.providers.azure import AzureProvider, AzureWhisperProvider
+from polyasr.providers.biaobei import BiaobeiProvider
+from polyasr.providers.google import GoogleProvider
 
 if TYPE_CHECKING:
     from polyasr.config.settings import Settings
@@ -19,6 +22,10 @@ REGISTRY: dict[str, type] = {
     "xunfei": XunfeiProvider,
     "tencent": TencentProvider,
     "aliyun": AliyunProvider,
+    "azure": AzureProvider,
+    "azure_whisper": AzureWhisperProvider,
+    "biaobei": BiaobeiProvider,
+    "google": GoogleProvider,
 }
 
 
@@ -27,6 +34,9 @@ def get_provider(name: str, settings: "Settings | None" = None) -> ASRProvider:
     cls = REGISTRY.get(name.lower())
     if cls is None:
         raise ValueError(f"未知提供商: {name!r}，可选值: {list(REGISTRY)}")
+    # AzureWhisperProvider 从 os.environ 自行读取密钥，无需传 settings
+    if name.lower() == "azure_whisper":
+        return cls()
     if settings is None:
         from polyasr.config.settings import get_settings
         settings = get_settings()
@@ -37,6 +47,9 @@ def get_provider(name: str, settings: "Settings | None" = None) -> ASRProvider:
 __all__ = [
     "ASRProvider", "ASRResult", "Utterance",
     "ProviderError", "ProviderTimeoutError",
-    "VolcanoProvider", "XunfeiProvider", "TencentProvider", "AliyunProvider",
+    "VolcanoProvider", "XunfeiProvider", "TencentProvider",
+    "AliyunProvider", "AliyunAudioAnalyzer",
+    "AzureProvider", "AzureWhisperProvider",
+    "BiaobeiProvider", "GoogleProvider",
     "REGISTRY", "get_provider",
 ]

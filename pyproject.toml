@@ -1,6 +1,6 @@
 [build-system]
 requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.backends.legacy:build"
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "polyasr"
@@ -24,11 +24,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-audio = ["soundfile>=0.12", "mutagen>=1.47"]
+audio   = ["soundfile>=0.12", "mutagen>=1.47"]
+realtime = [
+    # 麦克风/扬声器 I/O（需先安装系统级 PortAudio 库）
+    # Windows: pip install pipwin && pipwin install pyaudio
+    # macOS:   brew install portaudio && pip install pyaudio
+    # Linux:   sudo apt install portaudio19-dev && pip install pyaudio
+    "pyaudio>=0.2.14",
+]
 dev = ["pytest>=8.0", "pytest-mock>=3.14", "ruff>=0.4", "mypy>=1.10"]
 
 [project.scripts]
-polyasr = "polyasr.cli.compare:main"
+polyasr        = "polyasr.cli.compare:main"
+polyasr-talk   = "polyasr.realtime.pipeline:main"
+polyasr-bot    = "polyasr.realtime.bot:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
