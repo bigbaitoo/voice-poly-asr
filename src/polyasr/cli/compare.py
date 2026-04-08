@@ -41,11 +41,17 @@ def _parse_providers(arg: str) -> list[str]:
     return [p.strip() for p in arg.split(",") if p.strip()]
 
 
-def _load_urls_from_excel(path: str, url_column: int = 0, sheet: str | None = None) -> list[str]:
+def _load_urls_from_excel(
+    path: str,
+    url_column: int = 0,
+    sheet: str | None = None,
+    limit: int | None = None,
+) -> list[str]:
     import pandas as pd
     df = pd.read_excel(path, sheet_name=sheet or 0)
     col = df.iloc[:, url_column]
-    return [str(v) for v in col if v and str(v).startswith("http")]
+    urls = [str(v) for v in col if v and str(v).startswith("http")]
+    return urls[:limit] if limit else urls
 
 
 def main() -> None:
@@ -62,6 +68,7 @@ def main() -> None:
     group.add_argument("--input", help="Excel 文件路径（批量）")
     cp.add_argument("--url-column", type=int, default=0, help="Excel 中 URL 所在列（从 0 开始）")
     cp.add_argument("--sheet", help="Excel Sheet 名称")
+    cp.add_argument("--limit", type=int, default=None, help="只处理前 N 条 URL（测试用）")
     cp.add_argument("--providers", default="volcano,aliyun", help="逗号分隔，或 all")
     cp.add_argument("--with-metrics", action="store_true", help="计算 CER/WER/相似度")
     cp.add_argument("--output", help="输出 Excel 路径")
@@ -79,7 +86,7 @@ def main() -> None:
     if args.url:
         audio_urls = [args.url]
     else:
-        audio_urls = _load_urls_from_excel(args.input, args.url_column, args.sheet)
+        audio_urls = _load_urls_from_excel(args.input, args.url_column, args.sheet, args.limit)
         if not audio_urls:
             print("[错误] Excel 中未找到有效 URL")
             sys.exit(1)
